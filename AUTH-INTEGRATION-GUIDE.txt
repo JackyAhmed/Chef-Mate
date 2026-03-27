@@ -1,0 +1,170 @@
+====================================================
+  AUTH INTEGRATION GUIDE — Cooking Assistant
+====================================================
+
+WHAT'S INCLUDED
+───────────────
+  backend/
+    db.js                      ← SQLite database (auto-creates cooking.db)
+    routes/auth.js             ← /api/auth/* endpoints
+    server.js                  ← Updated server.js (merge with yours)
+    package.json               ← Updated with 3 new packages
+    .env.example               ← Updated with JWT_SECRET
+
+  frontend/src/
+    auth/AuthContext.jsx       ← Global auth state (token + user)
+    auth/AuthPages.jsx         ← <LoginPage /> + <RegisterPage />
+    auth/ProfilePanel.jsx      ← Slide-in profile panel + <UserAvatar />
+    auth/auth-animations.css   ← CSS for panel slide animation
+    App.jsx                    ← Example App.jsx wiring everything together
+
+
+STEP 1 — Install 3 new backend packages
+────────────────────────────────────────
+  cd backend
+  npm install bcryptjs jsonwebtoken better-sqlite3
+
+  These are the only new dependencies:
+    • bcryptjs        — password hashing (pure JS, no native build needed)
+    • jsonwebtoken    — JWT session tokens
+    • better-sqlite3  — fast local database (no separate DB server needed)
+
+
+STEP 2 — Copy backend files
+────────────────────────────
+  Copy INTO your project:
+    db.js           → backend/db.js
+    routes/auth.js  → backend/routes/auth.js   (create routes/ folder first)
+
+  Edit YOUR backend/server.js and add these lines near the top:
+
+    // After require('dotenv').config():
+    require('./db');                            // ← initialises SQLite
+
+    // After app.use(cors(...)):
+    const authRouter = require('./routes/auth');
+    app.use('/api/auth', authRouter);           // ← mounts auth endpoints
+
+  That's it. Your existing routes are untouched.
+
+
+STEP 3 — Update .env
+──────────────────────
+  Add to backend/.env:
+    JWT_SECRET=some-long-random-string-here
+
+  Generate a good secret:
+    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+
+STEP 4 — Copy frontend files
+──────────────────────────────
+  Copy the entire auth/ folder into:
+    frontend/src/auth/
+
+  Then in frontend/src/index.css (or main CSS file) add:
+    @keyframes slide-in-right {
+      from { transform: translateX(100%); }
+      to   { transform: translateX(0); }
+    }
+    .animate-slide-in-right { animation: slide-in-right 0.25s ease-out; }
+
+  (Or add it via tailwind.config.js — see auth-animations.css for both options)
+
+
+STEP 5 — Wire up your App.jsx
+──────────────────────────────
+  Wrap your root component with <AuthProvider> and add the auth gate.
+  See the provided App.jsx for a complete example.
+
+  Minimum changes to your existing App.jsx:
+
+    import { AuthProvider, useAuth } from './auth/AuthContext';
+    import { LoginPage, RegisterPage } from './auth/AuthPages';
+    import { ProfilePanel, UserAvatar } from './auth/ProfilePanel';
+
+    // Wrap your export default:
+    export default function App() {
+      return (
+        <AuthProvider>
+          <YourExistingApp />   {/* AuthContext now available everywhere */}
+        </AuthProvider>
+      );
+    }
+
+  Then in your navbar/header, add the avatar:
+    import { UserAvatar } from './auth/ProfilePanel';
+    import { useAuth } from './auth/AuthContext';
+
+    const { user } = useAuth();
+    <UserAvatar user={user} size="md" onClick={() => setProfileOpen(true)} />
+
+
+STEP 6 — Protect API routes (optional but recommended)
+───────────────────────────────────────────────────────
+  To require login for your existing routes:
+
+    const authRouter = require('./routes/auth');
+    const { requireAuth } = authRouter;
+
+    app.post('/api/chat', requireAuth, async (req, res) => {
+      // req.userId is available here
+      ...
+    });
+
+
+HOW IT WORKS
+────────────
+  Registration:
+    • User fills name + (email and/or phone) + password
+    • Password is hashed with bcrypt (cost 12)
+    • Stored in backend/data/cooking.db (SQLite, auto-created)
+    • Returns JWT token — user is logged in immediately
+
+  Login:
+    • User enters email OR phone + password
+    • Token returned, stored in localStorage
+    • Token verified on every page load via GET /api/auth/me
+
+  Profile:
+    • Slide-in panel from right side
+    • Shows avatar (initials), name, email/phone, member since date
+    • Editable: name, email, phone, bio, dietary preferences
+    • Password change tab
+
+  Sessions:
+    • JWT stored in localStorage, lasts 7 days
+    • No session table needed — stateless
+
+
+DATABASE LOCATION
+──────────────────
+  backend/data/cooking.db   ← SQLite file, created automatically
+  Add  backend/data/  to your .gitignore to avoid committing user data.
+
+
+USERS TABLE SCHEMA
+───────────────────
+  id                   INTEGER PRIMARY KEY
+  name                 TEXT
+  email                TEXT UNIQUE
+  phone                TEXT UNIQUE
+  password_hash        TEXT
+  bio                  TEXT
+  dietary_preferences  TEXT    (comma-separated, e.g. "Halal, Vegan")
+  created_at           TEXT
+  updated_at           TEXT
+  last_login           TEXT
+
+
+API ENDPOINTS ADDED
+────────────────────
+  POST /api/auth/register      { name, email?, phone?, password }
+  POST /api/auth/login         { identifier, password }  (identifier = email or phone)
+  GET  /api/auth/me            (requires Bearer token)
+  PUT  /api/auth/profile       (requires Bearer token)
+
+
+====================================================
+  Questions? Check README.md or DEPLOYMENT-GUIDE.txt
+====================================================
